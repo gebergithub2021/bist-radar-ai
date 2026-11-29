@@ -16,11 +16,23 @@ class PriceCache:
         """Return the current date and time in Istanbul."""
         return datetime.now(ZoneInfo("Europe/Istanbul"))
     
+    
+    
     @staticmethod
     def is_market_closed() -> bool:
-        """Check whether the regular BIST trading session has ended."""
+        """Check whether the BIST market is closed."""
         now = PriceCache.get_istanbul_now()
+        calendar = BISTTradingCalendar()
+
+        if not calendar.is_trading_day(now.date()):
+            return True
+
+        if calendar.is_half_day(now.date()):
+            return now.time() >= time(12, 40)
+
         return now.time() >= time(18, 10)
+
+
 
 
     

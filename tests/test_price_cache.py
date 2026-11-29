@@ -1140,3 +1140,75 @@ def test_price_cache_does_not_count_distant_future_days(tmp_path, monkeypatch):
     )
 
     assert result == 0
+
+def test_price_cache_market_closed_on_half_day(monkeypatch):
+    """Check market closing time on a BIST half trading day."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from bist_radar.data.price_cache import PriceCache
+
+    timezone = ZoneInfo("Europe/Istanbul")
+
+    monkeypatch.setattr(
+        PriceCache,
+        "get_istanbul_now",
+        lambda: datetime(
+            2026, 10, 28, 12, 39,
+            tzinfo=timezone,
+        ),
+    )
+
+    assert PriceCache.is_market_closed() is False
+
+    monkeypatch.setattr(
+        PriceCache,
+        "get_istanbul_now",
+        lambda: datetime(
+            2026, 10, 28, 12, 40,
+            tzinfo=timezone,
+        ),
+    )
+
+    assert PriceCache.is_market_closed() is True
+
+def test_price_cache_market_closed_on_weekend(monkeypatch):
+    """Check that the BIST market is closed on weekends."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from bist_radar.data.price_cache import PriceCache
+
+    timezone = ZoneInfo("Europe/Istanbul")
+
+    for day in (21, 22):
+        monkeypatch.setattr(
+            PriceCache,
+            "get_istanbul_now",
+            lambda day=day: datetime(
+                2026, 11, day, 10, 0,
+                tzinfo=timezone,
+            ),
+        )
+
+        assert PriceCache.is_market_closed() is True
+
+def test_price_cache_market_closed_on_holiday(monkeypatch):
+    """Check that the BIST market is closed on public holidays."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from bist_radar.data.price_cache import PriceCache
+
+    timezone = ZoneInfo("Europe/Istanbul")
+
+    monkeypatch.setattr(
+        PriceCache,
+        "get_istanbul_now",
+        lambda: datetime(
+            2026, 10, 29, 10, 0,
+            tzinfo=timezone,
+        ),
+    )
+
+    assert PriceCache.is_market_closed() is True
