@@ -14,12 +14,18 @@ class BISTTradingCalendar:
             (10, 28),  # Cumhuriyet Bayrami arifesi
         }
 
+        
         variable_half_days: dict[int, set[date]] = {
             2026: {
                 date(2026, 3, 19),  # Ramazan Bayrami arifesi
                 date(2026, 5, 26),  # Kurban Bayrami arifesi
             },
+            2027: {
+                date(2027, 3, 8),   # Ramazan Bayrami arifesi
+                date(2027, 5, 15),  # Kurban Bayrami arifesi
+            },
         }
+
 
         return (
             (day.month, day.day) in fixed_half_days
@@ -41,20 +47,28 @@ class BISTTradingCalendar:
 
 
         
+        
         variable_holidays: dict[int, set[date]] = {
             2026: {
-                # Ramazan Bayrami
                 date(2026, 3, 20),
                 date(2026, 3, 21),
                 date(2026, 3, 22),
-
-                # Kurban Bayrami
                 date(2026, 5, 27),
                 date(2026, 5, 28),
                 date(2026, 5, 29),
                 date(2026, 5, 30),
             },
+            2027: {
+                date(2027, 3, 9),
+                date(2027, 3, 10),
+                date(2027, 3, 11),
+                date(2027, 5, 16),
+                date(2027, 5, 17),
+                date(2027, 5, 18),
+                date(2027, 5, 19),
+            },
         }
+
 
 
         if day in variable_holidays.get(day.year, set()):
