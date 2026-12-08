@@ -430,3 +430,21 @@ def test_adx_comment():
         macd_bullish=False,
         adx14=45,
     ).adx_comment == "VERY STRONG"
+
+
+def test_weighted_score_rejects_nan_indicators():
+    import pytest
+
+    with pytest.raises(ValueError):
+        result = ScanResult(
+            symbol="TEST",
+            above_sma20=False,
+            rsi_above_50=False,
+            macd_bullish=False,
+            close=100.0,
+            sma20=float("nan"),
+            rsi14=float("nan"),
+            histogram=float("nan"),
+        )
+
+        _ = result.weighted_score
