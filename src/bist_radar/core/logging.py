@@ -2,6 +2,7 @@
 
 import logging
 import re
+import sys
 from copy import copy
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -39,6 +40,17 @@ def configure_logging(level: str = "INFO") -> None:
     )
 
 
+class SafeRotatingFileHandler(RotatingFileHandler):
+    """Rotating handler whose error path never prints the original record."""
+
+    def handleError(self, record: logging.LogRecord) -> None:
+        try:
+            sys.stderr.write("Logging handler failed; record omitted.\\n")
+        except Exception:
+            # A broken stderr must not cause logging to expose the record.
+            pass
+
+
 def create_file_handler(directory: Path | None = None) -> RotatingFileHandler:
     """Create a rotating file handler without attaching it to any logger."""
     log_directory = get_log_directory() if directory is None else Path(directory)
@@ -46,7 +58,7 @@ def create_file_handler(directory: Path | None = None) -> RotatingFileHandler:
         raise ValueError("Log directory must be an absolute path.")
 
     log_directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    handler = RotatingFileHandler(
+    handler = SafeRotatingFileHandler(
         log_directory / "app.log",
         maxBytes=5 * 1024 * 1024,
         backupCount=5,
