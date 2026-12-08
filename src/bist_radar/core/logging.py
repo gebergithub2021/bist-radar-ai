@@ -1,6 +1,10 @@
 """Logging configuration."""
 
 import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from bist_radar.core.paths import get_log_directory
 
 
 def configure_logging(level: str = "INFO") -> None:
@@ -26,3 +30,24 @@ def configure_logging(level: str = "INFO") -> None:
             "%(name)s | %(funcName)s:%(lineno)d | %(message)s"
         ),
     )
+
+
+def create_file_handler(directory: Path | None = None) -> RotatingFileHandler:
+    """Create a rotating file handler without attaching it to any logger."""
+    log_directory = get_log_directory() if directory is None else Path(directory)
+    if not log_directory.is_absolute():
+        raise ValueError("Log directory must be an absolute path.")
+
+    log_directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    handler = RotatingFileHandler(
+        log_directory / "app.log",
+        maxBytes=5 * 1024 * 1024,
+        backupCount=5,
+        encoding="utf-8",
+        delay=True,
+    )
+    handler.setFormatter(logging.Formatter(
+        "%(asctime)s | %(levelname)-8s | "
+        "%(name)s | %(funcName)s:%(lineno)d | %(message)s"
+    ))
+    return handler
