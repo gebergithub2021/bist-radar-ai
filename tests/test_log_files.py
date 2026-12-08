@@ -110,3 +110,32 @@ def test_file_handler_redacts_exception_message(tmp_path):
         assert "unlabelled-synthetic-secret" not in output
     finally:
         handler.close()
+
+
+def test_file_handler_write_failure_does_not_leak_record(tmp_path, capsys):
+    class FailingStream:
+        def write(self, _message):
+            raise OSError("disk failure: synthetic-secret")
+
+        def flush(self):
+            raise OSError("flush failure: synthetic-secret")
+
+        def close(self):
+            pass
+
+    handler = app_logging.create_file_handler(tmp_path)
+    try:
+        handler.stream = FailingStream()
+        record = logging.LogRecord(
+            "test", logging.ERROR, __file__, 1,
+            "Provider failed: api_key=synthetic-secret", (), None,
+        )
+
+        handler.handle(record)
+        output = capsys.readouterr().err
+
+        assert "synthetic-secret" not in output
+        assert "api_key=synthetic-secret" not in output
+    finally:
+        handler.stream = None
+        handler.close()
