@@ -32,3 +32,43 @@ def test_file_handler_rotation_defaults(tmp_path):
         assert handler.encoding == "utf-8"
     finally:
         handler.close()
+
+
+def test_file_handler_rotates_when_size_limit_reached(tmp_path):
+    handler = app_logging.create_file_handler(tmp_path)
+    handler.maxBytes = 512
+    try:
+        for index in range(12):
+            record = logging.LogRecord(
+                "test", logging.INFO, __file__, 1,
+                f"record-{index:02d} " + "x" * 100, (), None,
+            )
+            handler.handle(record)
+        handler.flush()
+        assert (tmp_path / "app.log.1").is_file()
+        assert "record-11" in (tmp_path / "app.log").read_text(encoding="utf-8")
+        assert "record-11" not in (tmp_path / "app.log.1").read_text(encoding="utf-8")
+    finally:
+        handler.close()
+
+
+def test_file_handler_respects_backup_limit(tmp_path):
+    handler = app_logging.create_file_handler(tmp_path)
+    handler.maxBytes = 512
+    try:
+        for index in range(40):
+            record = logging.LogRecord(
+                "test", logging.INFO, __file__, 1,
+                f"record-{index:02d} " + "x" * 100, (), None,
+            )
+            handler.handle(record)
+        handler.flush()
+        assert {path.name for path in tmp_path.glob("app.log.*")} == {
+            f"app.log.{index}" for index in range(1, 6)
+        }
+        assert "record-00" not in "".join(
+            path.read_text(encoding="utf-8")
+            for path in tmp_path.glob("app.log*")
+        )
+    finally:
+        handler.close()
