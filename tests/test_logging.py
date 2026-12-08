@@ -38,3 +38,55 @@ def test_configure_logging_accepts_lowercase_level(monkeypatch):
     configure_logging("debug")
 
     assert captured["level"] == logging.DEBUG
+
+
+def test_configure_logging_uses_safe_console_formatter(monkeypatch):
+    captured = {}
+
+    def capture_config(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr(logging, "basicConfig", capture_config)
+
+    configure_logging("INFO")
+
+    handlers = captured["handlers"]
+    assert len(handlers) == 1
+    formatter = handlers[0].formatter
+    from bist_radar.core.logging import SafeLogFormatter
+
+    assert isinstance(formatter, SafeLogFormatter)
+    record = logging.LogRecord(
+        "test", logging.INFO, __file__, 1,
+        "Provider failed: api_key=%s", ("synthetic-secret",), None,
+    )
+    output = formatter.format(record)
+    assert "api_key=[REDACTED]" in output
+    assert "synthetic-secret" not in output
+
+
+def test_configure_logging_console_formatter_redacts_exception(monkeypatch):
+    import sys
+
+    captured = {}
+
+    def capture_config(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr(logging, "basicConfig", capture_config)
+
+    configure_logging("INFO")
+    formatter = captured["handlers"][0].formatter
+
+    try:
+        raise RuntimeError("unlabelled-synthetic-secret")
+    except RuntimeError:
+        record = logging.LogRecord(
+            "test", logging.ERROR, __file__, 1,
+            "Provider failed", (), sys.exc_info(),
+        )
+
+    output = formatter.format(record)
+    assert "RuntimeError" in output
+    assert "test_configure_logging_console_formatter_redacts_exception" in output
+    assert "unlabelled-synthetic-secret" not in output
