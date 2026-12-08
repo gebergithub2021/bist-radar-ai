@@ -345,3 +345,57 @@ def test_scanner_calculates_indicators_from_cached_prices(
     assert result.sma20 > 0
     assert 0 <= result.rsi14 <= 100
     assert pd.notna(result.macd)
+
+
+class InvalidIndicatorProvider(FakeProvider):
+    """Return insufficient history for one symbol."""
+
+    def get_history(self, symbol, start, end):
+        if symbol == "BROKEN":
+            return make_market_df(close=[100.0, 101.0])
+        return super().get_history(symbol, start, end)
+
+
+def test_ranked_scan_isolates_invalid_indicators():
+    engine = ScannerEngine(InvalidIndicatorProvider())
+
+    results = engine.get_ranked_scan_results(
+        ["THYAO", "BROKEN", "ASELS"], None, None
+    )
+
+    assert {result.symbol for result in results} == {"THYAO", "ASELS"}
+    assert len(results) == 2
+
+
+def test_invalid_indicator_failure_is_logged(caplog):
+    engine = ScannerEngine(InvalidIndicatorProvider())
+
+    with caplog.at_level("WARNING", logger="bist_radar.scanner.engine"):
+        results = engine.get_scan_results(["BROKEN"], None, None)
+
+    assert results == []
+    assert any(
+        record.name == "bist_radar.scanner.engine"
+        and record.levelno >= 30
+        and "BROKEN" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_provider_failure_is_logged(caplog):
+    class UnavailableProvider(FakeProvider):
+        def get_history(self, symbol, start, end):
+            raise RuntimeError("Market data unavailable")
+
+    engine = ScannerEngine(UnavailableProvider())
+
+    with caplog.at_level("WARNING", logger="bist_radar.scanner.engine"):
+        results = engine.get_scan_results(["BROKEN"], None, None)
+
+    assert results == []
+    assert any(
+        record.name == "bist_radar.scanner.engine"
+        and record.levelno >= 30
+        and "BROKEN" in record.getMessage()
+        for record in caplog.records
+    )
