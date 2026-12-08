@@ -36,3 +36,8 @@ reports/
 
 __pycache__/
 *.pyc
+
+# Logging
+logs/
+*.log
+*.log.*
