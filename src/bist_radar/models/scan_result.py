@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from math import isfinite
 
 
+class DataIntegrityError(ValueError):
+    """Technical data cannot be scored safely."""
+
+
 @dataclass(slots=True)
 class ScanResult:
     """Result of scanning a single symbol."""
@@ -51,7 +55,7 @@ class ScanResult:
         """Return MACD score out of 40."""
 
         if not (isfinite(self.close) and isfinite(self.histogram)):
-            raise ValueError("Non-finite close or histogram in technical scoring.")
+            raise DataIntegrityError("Non-finite close or histogram in technical scoring.")
 
         if self.close <= 0:
             return 0
@@ -109,7 +113,7 @@ class ScanResult:
         """Return SMA score out of 30."""
 
         if not (isfinite(self.close) and isfinite(self.sma20)):
-            raise ValueError("Non-finite close or sma20 in technical scoring.")
+            raise DataIntegrityError("Non-finite close or sma20 in technical scoring.")
 
         if self.sma20 <= 0:
             return 0
@@ -136,7 +140,7 @@ class ScanResult:
         """Return RSI score out of 30."""
 
         if not (isfinite(self.rsi14)):
-            raise ValueError("Non-finite rsi14 in technical scoring.")
+            raise DataIntegrityError("Non-finite rsi14 in technical scoring.")
 
         if self.rsi14 < 45:
             return 0
