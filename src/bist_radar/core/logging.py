@@ -32,11 +32,12 @@ def configure_logging(level: str = "INFO") -> None:
     )
     console_handler = logging.StreamHandler()
     console_handler.setFormatter(SafeLogFormatter(log_format))
+    file_handler = create_file_handler()
 
     logging.basicConfig(
         level=levels[level.upper()],
         format=log_format,
-        handlers=[console_handler],
+        handlers=[console_handler, file_handler],
     )
 
 
