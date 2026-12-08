@@ -1,6 +1,7 @@
 """Tests for scanner engine."""
 
 import pandas as pd
+import pytest
 
 from bist_radar.data.provider import MarketDataProvider
 from bist_radar.scanner.engine import ScannerEngine
@@ -399,3 +400,50 @@ def test_provider_failure_is_logged(caplog):
         and "BROKEN" in record.getMessage()
         for record in caplog.records
     )
+
+
+def test_unexpected_value_error_is_not_silently_swallowed():
+    class UnexpectedFailureProvider(FakeProvider):
+        def get_history(self, symbol, start, end):
+            raise ValueError("Unexpected programming error")
+
+    engine = ScannerEngine(UnexpectedFailureProvider())
+
+    with pytest.raises(ValueError, match="Unexpected programming error"):
+        engine.get_scan_results(["TEST"], None, None)
+
+
+def test_provider_error_does_not_log_sensitive_message(caplog):
+    class SensitiveFailureProvider(FakeProvider):
+        def get_history(self, symbol, start, end):
+            raise RuntimeError("api_key=synthetic-secret-for-test")
+
+    engine = ScannerEngine(SensitiveFailureProvider())
+
+    with caplog.at_level("WARNING", logger="bist_radar.scanner.engine"):
+        assert engine.get_scan_results(["TEST"], None, None) == []
+
+    assert "TEST" in caplog.text
+    assert "synthetic-secret-for-test" not in caplog.text
+
+
+def test_provider_failure_log_escapes_symbol_line_breaks(caplog):
+    class UnavailableProvider(FakeProvider):
+        def get_history(self, symbol, start, end):
+            raise RuntimeError("Market data unavailable")
+
+    engine = ScannerEngine(UnavailableProvider())
+    symbol = "TEST\r\nFORGED LOG"
+
+    with caplog.at_level("WARNING", logger="bist_radar.scanner.engine"):
+        assert engine.get_scan_results([symbol], None, None) == []
+
+    records = [
+        record for record in caplog.records
+        if record.name == "bist_radar.scanner.engine"
+    ]
+    assert len(records) == 1
+    message = records[0].getMessage()
+    assert "TEST" in message
+    assert "\r" not in message
+    assert "\n" not in message
