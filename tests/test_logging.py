@@ -7,6 +7,14 @@ import pytest
 from bist_radar.core.logging import configure_logging
 
 
+@pytest.fixture(autouse=True)
+def stub_file_handler(monkeypatch):
+    monkeypatch.setattr(
+        "bist_radar.core.logging.create_file_handler",
+        lambda: logging.NullHandler(),
+    )
+
+
 def test_configure_logging_rejects_invalid_level():
     with pytest.raises(ValueError):
         configure_logging("INVALID_LEVEL")
@@ -51,7 +59,8 @@ def test_configure_logging_uses_safe_console_formatter(monkeypatch):
     configure_logging("INFO")
 
     handlers = captured["handlers"]
-    assert len(handlers) == 1
+    assert len(handlers) == 2
+    assert isinstance(handlers[1], logging.NullHandler)
     formatter = handlers[0].formatter
     from bist_radar.core.logging import SafeLogFormatter
 
