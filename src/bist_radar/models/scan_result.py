@@ -3,9 +3,7 @@
 from dataclasses import dataclass
 from math import isfinite
 
-
-class DataIntegrityError(ValueError):
-    """Technical data cannot be scored safely."""
+from bist_radar.core.exceptions import DataIntegrityError
 
 
 @dataclass(slots=True)
