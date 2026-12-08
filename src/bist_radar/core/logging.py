@@ -48,7 +48,7 @@ def create_file_handler(directory: Path | None = None) -> RotatingFileHandler:
         encoding="utf-8",
         delay=True,
     )
-    handler.setFormatter(logging.Formatter(
+    handler.setFormatter(SafeLogFormatter(
         "%(asctime)s | %(levelname)-8s | "
         "%(name)s | %(funcName)s:%(lineno)d | %(message)s"
     ))
