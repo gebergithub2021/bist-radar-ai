@@ -25,12 +25,17 @@ def configure_logging(level: str = "INFO") -> None:
     if not isinstance(level, str) or level.upper() not in levels:
         raise ValueError("Invalid logging level.")
 
+    log_format = (
+        "%(asctime)s | %(levelname)-8s | "
+        "%(name)s | %(funcName)s:%(lineno)d | %(message)s"
+    )
+    console_handler = logging.StreamHandler()
+    console_handler.setFormatter(SafeLogFormatter(log_format))
+
     logging.basicConfig(
         level=levels[level.upper()],
-        format=(
-            "%(asctime)s | %(levelname)-8s | "
-            "%(name)s | %(funcName)s:%(lineno)d | %(message)s"
-        ),
+        format=log_format,
+        handlers=[console_handler],
     )
 
 
