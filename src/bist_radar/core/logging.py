@@ -1,6 +1,7 @@
 """Logging configuration."""
 
 import logging
+import re
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -51,3 +52,18 @@ def create_file_handler(directory: Path | None = None) -> RotatingFileHandler:
         "%(name)s | %(funcName)s:%(lineno)d | %(message)s"
     ))
     return handler
+
+
+def sanitize_log_message(message: str) -> str:
+    """Redact recognized credential patterns and escape line breaks."""
+    message = re.sub(
+        r"(?i)(\bAuthorization[ \t]*:[ \t]*Bearer[ \t]+)[^\s,;]+",
+        r"\g<1>[REDACTED]",
+        message,
+    )
+    message = re.sub(
+        r"(?i)(\b(?:api_key|password|access_token|refresh_token)[ \t]*=[ \t]*)(?:\"[^\"\r\n]*\"|'[^'\r\n]*'|[^\s,;&]+)",
+        r"\g<1>[REDACTED]",
+        message,
+    )
+    return message.replace("\r", r"\r").replace("\n", r"\n")
