@@ -1,5 +1,7 @@
 """Tests for ScanResult model."""
 
+import pytest
+
 from bist_radar.models.scan_result import ScanResult
 
 
@@ -433,8 +435,6 @@ def test_adx_comment():
 
 
 def test_weighted_score_rejects_nan_indicators():
-    import pytest
-
     with pytest.raises(ValueError):
         result = ScanResult(
             symbol="TEST",
@@ -447,4 +447,21 @@ def test_weighted_score_rejects_nan_indicators():
             histogram=float("nan"),
         )
 
+        _ = result.weighted_score
+
+
+@pytest.mark.parametrize("field", ["close", "sma20", "rsi14", "histogram"])
+@pytest.mark.parametrize("invalid_value", [float("nan"), float("inf"), float("-inf")])
+def test_weighted_score_rejects_non_finite_input(field, invalid_value):
+    values = dict(close=100.0, sma20=94.0, rsi14=65.0, histogram=0.6)
+    values[field] = invalid_value
+    result = ScanResult(
+        symbol="TEST",
+        above_sma20=True,
+        rsi_above_50=True,
+        macd_bullish=True,
+        **values,
+    )
+
+    with pytest.raises(ValueError, match="Non-finite"):
         _ = result.weighted_score
