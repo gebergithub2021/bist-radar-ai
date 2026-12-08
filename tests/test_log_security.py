@@ -159,3 +159,55 @@ def test_safe_formatter_handles_invalid_message_arguments():
     assert "synthetic-secret" not in result
     assert "Log formatting failed" in result
     assert record.args == ("synthetic-secret",)
+
+
+def test_safe_formatter_stops_exception_chain_cycle():
+    first = RuntimeError("synthetic-secret")
+    second = ValueError("synthetic-secret")
+    first.__cause__ = second
+    second.__cause__ = first
+    record = logging.LogRecord(
+        "test", logging.ERROR, __file__, 1,
+        "Provider failed", (), (type(first), first, None),
+    )
+
+    result = app_logging.SafeLogFormatter("%(message)s").format(record)
+
+    assert "Exception chain cycle omitted" in result
+    assert result.count("Exception: ") == 2
+    assert "synthetic-secret" not in result
+
+
+def test_safe_formatter_limits_exception_chain():
+    exc = RuntimeError("synthetic-secret")
+    for _ in range(40):
+        outer = RuntimeError("synthetic-secret")
+        outer.__cause__ = exc
+        exc = outer
+    record = logging.LogRecord(
+        "test", logging.ERROR, __file__, 1,
+        "Provider failed", (), (type(exc), exc, None),
+    )
+
+    result = app_logging.SafeLogFormatter("%(message)s").format(record)
+
+    assert "Exception chain limit reached" in result
+    assert result.count("Exception: ") == 32
+    assert "synthetic-secret" not in result
+
+
+def test_safe_formatter_handles_message_conversion_failure():
+    class BrokenMessage:
+        def __str__(self):
+            raise RuntimeError("synthetic-secret")
+
+    message = BrokenMessage()
+    record = logging.LogRecord(
+        "test", logging.ERROR, __file__, 1,
+        message, (), None,
+    )
+
+    result = app_logging.SafeLogFormatter("%(message)s").format(record)
+
+    assert result == "Log formatting failed"
+    assert record.msg is message
