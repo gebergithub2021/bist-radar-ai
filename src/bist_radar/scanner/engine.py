@@ -1,8 +1,10 @@
 """Scanner engine."""
 
+import logging
+
 from bist_radar.data.provider import MarketDataProvider
 from bist_radar.indicators.calculator import add_indicators
-from bist_radar.models.scan_result import ScanResult
+from bist_radar.models.scan_result import DataIntegrityError, ScanResult
 from bist_radar.scanner.rules import (
     is_above_sma20,
     is_macd_bullish,
@@ -14,6 +16,9 @@ from bist_radar.scanner.rules import (
     is_above_ema20,
     ema_is_above_sma,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class ScannerEngine:
@@ -63,7 +68,7 @@ class ScannerEngine:
 
         latest = df.iloc[-1]
 
-        return ScanResult(
+        result = ScanResult(
             symbol=symbol,
             above_sma20=bool(is_above_sma20(df)),
             rsi_above_50=bool(is_rsi_above_50(df)),
@@ -90,6 +95,10 @@ class ScannerEngine:
             atr_percent=float(latest["ATRPercent"]),
             adx14=float(latest["ADX14"]),
         )
+
+        # Validate scoring inputs before returning a detailed result.
+        _ = result.weighted_score
+        return result
 
     def get_ranked_scan_results(
         self,
@@ -148,7 +157,11 @@ class ScannerEngine:
                 start,
                 end,
             )
+            except DataIntegrityError as exc:
+                logger.warning("Scan rejected for symbol %r: %s", symbol, exc)
+                continue
             except RuntimeError:
+                logger.warning("Scan failed for symbol %r: runtime error", symbol)
                 continue
 
             results.append(result)
