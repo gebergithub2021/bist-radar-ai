@@ -1,6 +1,7 @@
 """Scanner result model."""
 
 from dataclasses import dataclass
+from math import isfinite
 
 
 @dataclass(slots=True)
@@ -48,6 +49,9 @@ class ScanResult:
     @property
     def macd_score(self) -> int:
         """Return MACD score out of 40."""
+
+        if not (isfinite(self.close) and isfinite(self.histogram)):
+            raise ValueError("Non-finite close or histogram in technical scoring.")
 
         if self.close <= 0:
             return 0
@@ -104,6 +108,9 @@ class ScanResult:
     def sma_score(self) -> int:
         """Return SMA score out of 30."""
 
+        if not (isfinite(self.close) and isfinite(self.sma20)):
+            raise ValueError("Non-finite close or sma20 in technical scoring.")
+
         if self.sma20 <= 0:
             return 0
 
@@ -127,6 +134,9 @@ class ScanResult:
     @property
     def rsi_score(self) -> int:
         """Return RSI score out of 30."""
+
+        if not (isfinite(self.rsi14)):
+            raise ValueError("Non-finite rsi14 in technical scoring.")
 
         if self.rsi14 < 45:
             return 0
