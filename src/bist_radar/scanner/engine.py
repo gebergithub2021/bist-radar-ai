@@ -2,9 +2,10 @@
 
 import logging
 
+from bist_radar.core.exceptions import DataIntegrityError
 from bist_radar.data.provider import MarketDataProvider
 from bist_radar.indicators.calculator import add_indicators
-from bist_radar.models.scan_result import DataIntegrityError, ScanResult
+from bist_radar.models.scan_result import ScanResult
 from bist_radar.scanner.rules import (
     is_above_sma20,
     is_macd_bullish,
