@@ -66,4 +66,14 @@ def sanitize_log_message(message: str) -> str:
         r"\g<1>[REDACTED]",
         message,
     )
+    message = re.sub(
+        r'(?i)("(?:api_key|password|access_token|refresh_token|x-api-key)"[ \t]*:[ \t]*)"(?:\\.|[^"\\\r\n])*"',
+        r'\g<1>"[REDACTED]"',
+        message,
+    )
+    message = re.sub(
+        r"(?i)(\bX-API-Key[ \t]*:[ \t]*)[^\r\n]+",
+        r"\g<1>[REDACTED]",
+        message,
+    )
     return message.replace("\r", r"\r").replace("\n", r"\n")
