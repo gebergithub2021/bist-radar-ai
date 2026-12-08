@@ -2,6 +2,7 @@
 
 import logging
 import re
+from copy import copy
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -77,3 +78,29 @@ def sanitize_log_message(message: str) -> str:
         message,
     )
     return message.replace("\r", r"\r").replace("\n", r"\n")
+
+class SafeLogFormatter(logging.Formatter):
+    """Format log records without exposing raw exception details."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        safe_record = copy(record)
+        safe_record.msg = sanitize_log_message(record.getMessage())
+        safe_record.args = ()
+        safe_record.exc_text = None
+        safe_record.stack_info = None
+        return super().format(safe_record)
+
+    def formatException(self, exc_info) -> str:
+        """Keep exception type and frame locations, not messages or source."""
+        exc_type, _, traceback = exc_info
+        lines = ["Exception: " + (
+            exc_type.__name__ if exc_type is not None else "Unknown"
+        )]
+        while traceback is not None:
+            frame = traceback.tb_frame
+            lines.append(
+                f"  {frame.f_globals.get('__name__', 'unknown')}."
+                f"{frame.f_code.co_name}:{traceback.tb_lineno}"
+            )
+            traceback = traceback.tb_next
+        return sanitize_log_message("\n".join(lines))
