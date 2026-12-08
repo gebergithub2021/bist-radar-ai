@@ -72,3 +72,41 @@ def test_file_handler_respects_backup_limit(tmp_path):
         )
     finally:
         handler.close()
+
+
+def test_file_handler_redacts_credentials(tmp_path):
+    handler = app_logging.create_file_handler(tmp_path)
+    try:
+        record = logging.LogRecord(
+            "test", logging.INFO, __file__, 1,
+            "Provider failed: api_key=%s", ("synthetic-secret",), None,
+        )
+        handler.handle(record)
+        handler.flush()
+        output = (tmp_path / "app.log").read_text(encoding="utf-8")
+        assert "api_key=[REDACTED]" in output
+        assert "synthetic-secret" not in output
+    finally:
+        handler.close()
+
+
+def test_file_handler_redacts_exception_message(tmp_path):
+    import sys
+
+    handler = app_logging.create_file_handler(tmp_path)
+    try:
+        try:
+            raise RuntimeError("unlabelled-synthetic-secret")
+        except RuntimeError:
+            record = logging.LogRecord(
+                "test", logging.ERROR, __file__, 1,
+                "Provider failed", (), sys.exc_info(),
+            )
+            handler.handle(record)
+        handler.flush()
+        output = (tmp_path / "app.log").read_text(encoding="utf-8")
+        assert "RuntimeError" in output
+        assert "test_file_handler_redacts_exception_message" in output
+        assert "unlabelled-synthetic-secret" not in output
+    finally:
+        handler.close()
