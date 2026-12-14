@@ -99,3 +99,29 @@ def test_configure_logging_console_formatter_redacts_exception(monkeypatch):
     assert "RuntimeError" in output
     assert "test_configure_logging_console_formatter_redacts_exception" in output
     assert "unlabelled-synthetic-secret" not in output
+
+
+def test_console_write_failure_does_not_leak_record(monkeypatch, capsys):
+    class FailingStream:
+        def write(self, message):
+            raise OSError("synthetic-secret")
+
+        def flush(self):
+            pass
+
+    captured = {}
+    monkeypatch.setattr(logging, "basicConfig", lambda **kw: captured.update(kw))
+    monkeypatch.setattr(logging, "raiseExceptions", True)
+    configure_logging("INFO")
+    handler = captured["handlers"][0]
+    handler.stream = FailingStream()
+    record = logging.LogRecord(
+        "test", logging.ERROR, __file__, 1,
+        "api_key=%s", ("synthetic-secret",), None,
+    )
+    try:
+        handler.handle(record)
+        assert capsys.readouterr().err == "Logging handler failed; record omitted.\n"
+        assert record.args == ("synthetic-secret",)
+    finally:
+        handler.close()
