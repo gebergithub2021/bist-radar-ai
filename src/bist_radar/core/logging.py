@@ -30,7 +30,7 @@ def configure_logging(level: str = "INFO") -> None:
         "%(asctime)s | %(levelname)-8s | "
         "%(name)s | %(funcName)s:%(lineno)d | %(message)s"
     )
-    console_handler = logging.StreamHandler()
+    console_handler = SafeStreamHandler()
     console_handler.setFormatter(SafeLogFormatter(log_format))
     file_handler = create_file_handler()
 
@@ -41,15 +41,22 @@ def configure_logging(level: str = "INFO") -> None:
     )
 
 
-class SafeRotatingFileHandler(RotatingFileHandler):
-    """Rotating handler whose error path never prints the original record."""
+class SafeHandlerErrors:
+    """Never print raw records or exception details on handler failure."""
 
     def handleError(self, record: logging.LogRecord) -> None:
         try:
-            sys.stderr.write("Logging handler failed; record omitted.\\n")
+            sys.stderr.write("Logging handler failed; record omitted.\n")
         except Exception:
-            # A broken stderr must not cause logging to expose the record.
             pass
+
+
+class SafeStreamHandler(SafeHandlerErrors, logging.StreamHandler):
+    """Console handler with a safe error path."""
+
+
+class SafeRotatingFileHandler(SafeHandlerErrors, RotatingFileHandler):
+    """Rotating file handler with a safe error path."""
 
 
 def create_file_handler(directory: Path | None = None) -> RotatingFileHandler:
