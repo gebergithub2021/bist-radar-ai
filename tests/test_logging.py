@@ -125,3 +125,30 @@ def test_console_write_failure_does_not_leak_record(monkeypatch, capsys):
         assert record.args == ("synthetic-secret",)
     finally:
         handler.close()
+
+
+def test_api_lifespan_emits_safe_stdout_and_restores_logger(capsys):
+    from fastapi.testclient import TestClient
+    from bist_radar.api.app import app
+    from bist_radar.core.logging import SafeStreamHandler
+
+    logger = logging.getLogger("bist_radar")
+    previous = (logger.handlers[:], logger.level, logger.propagate)
+    with TestClient(app):
+        assert len(logger.handlers) == 1
+        assert isinstance(logger.handlers[0], SafeStreamHandler)
+        assert not logger.propagate
+        try:
+            raise RuntimeError("unlabelled-synthetic-secret")
+        except RuntimeError:
+            logging.getLogger("bist_radar.security_test").exception(
+                "Provider failed: api_key=%s", "synthetic-secret"
+            )
+
+    output = capsys.readouterr().out
+    assert "BistRadarAI API started." in output
+    assert "BistRadarAI API stopped." in output
+    assert "api_key=[REDACTED]" in output
+    assert "RuntimeError" in output
+    assert "synthetic-secret" not in output
+    assert (logger.handlers, logger.level, logger.propagate) == previous
