@@ -4,6 +4,7 @@ import logging
 import re
 import sys
 from copy import copy
+from contextlib import contextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -57,6 +58,30 @@ class SafeStreamHandler(SafeHandlerErrors, logging.StreamHandler):
 
 class SafeRotatingFileHandler(SafeHandlerErrors, RotatingFileHandler):
     """Rotating file handler with a safe error path."""
+
+
+@contextmanager
+def api_logging_context():
+    """Use a dedicated stdout handler for application logs during API lifespan."""
+    logger = logging.getLogger("bist_radar")
+    previous_handlers = logger.handlers[:]
+    previous_level = logger.level
+    previous_propagate = logger.propagate
+    handler = SafeStreamHandler(sys.stdout)
+    handler.setFormatter(SafeLogFormatter(
+        "%(asctime)s | %(levelname)-8s | "
+        "%(name)s | %(funcName)s:%(lineno)d | %(message)s"
+    ))
+    logger.handlers = [handler]
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    try:
+        yield
+    finally:
+        logger.handlers = previous_handlers
+        logger.setLevel(previous_level)
+        logger.propagate = previous_propagate
+        handler.close()
 
 
 def create_file_handler(directory: Path | None = None) -> RotatingFileHandler:
