@@ -125,6 +125,7 @@ def test_file_handler_write_failure_does_not_leak_record(tmp_path, capsys):
 
     handler = app_logging.create_file_handler(tmp_path)
     try:
+        handler.maxBytes = 0
         handler.stream = FailingStream()
         record = logging.LogRecord(
             "test", logging.ERROR, __file__, 1,
@@ -134,8 +135,7 @@ def test_file_handler_write_failure_does_not_leak_record(tmp_path, capsys):
         handler.handle(record)
         output = capsys.readouterr().err
 
-        assert "synthetic-secret" not in output
-        assert "api_key=synthetic-secret" not in output
+        assert output == "Logging handler failed; record omitted.\n"
     finally:
         handler.stream = None
         handler.close()
