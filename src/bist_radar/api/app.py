@@ -1,5 +1,9 @@
 """FastAPI application."""
 
+import logging
+from contextlib import asynccontextmanager
+
+from bist_radar.core.logging import api_logging_context
 from fastapi import Depends, FastAPI, HTTPException, Query
 
 from bist_radar.api.models import (
@@ -44,7 +48,19 @@ from bist_radar.fundamentals.scoring import (
 )
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    with api_logging_context():
+        logger = logging.getLogger(__name__)
+        logger.info("BistRadarAI API started.")
+        try:
+            yield
+        finally:
+            logger.info("BistRadarAI API stopped.")
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="BistRadarAI API",
     version="0.1.0",
 )
