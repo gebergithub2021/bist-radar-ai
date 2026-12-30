@@ -39,16 +39,52 @@ A bad source raises a typed NewsProviderError; invalid entries are skipped and
 logged with only trusted source identifiers and counts. If every entry is
 invalid, the source fails rather than returning a misleading empty list.
 
-Before production: live smoke tests for every feed (some may require direct
-network access, approved redirect updates, identification or feed-specific
-parsing), verify third-party exclusions and attribution, implement aggregation,
-refresh/cache policy, and FastAPI response model. No API route or scheduled
-fetch is enabled by this initial commit. No new Python dependency is required.
+## API and caching (second development package)
+
+The read-only routes are registered on the existing FastAPI application. They do
+not fetch at startup and are **disabled by default**. Only after live feed checks
+and publication-rights review, opt in to reviewed sources using the environment
+variable `BIST_RADAR_NEWS_SOURCES` (comma-separated IDs from the registry).
+Unknown IDs fail closed. Restart the API process after editing configuration.
+For a local test only, in PowerShell:
+
+    $env:BIST_RADAR_NEWS_SOURCES = "fed,ecb,eurostat,sec,bls"
+    python -m uvicorn bist_radar.api.app:app --host 127.0.0.1 --port 8000
+
+Endpoints:
+
+- `GET /news/sources`: all registry source
+  metadata, including attribution and terms; no network call.
+- `GET /news`: all enabled sources, newest timestamp first, URL deduplication.
+- `GET /news?source=fed&category=world&limit=20`: filter before fetching; limit
+  from 1 to 100. `turkey` and `bist` are reserved categories with no enabled
+  provider as yet. No symbol filter is implemented at this stage.
+
+The API returns `status`, `items`, and per-source `sources` statuses. Successful
+empty feeds differ from an outage. `ok` is all fresh; `partial` means at least
+one stale or unavailable source and at least one usable snapshot; `no_sources`
+means no enabled source matches the filter. `disabled` and `unavailable` return
+HTTP 503. Unknown source/category and out-of-range limit return HTTP 422.
+Frontend must show stale/unavailable states and attribution; never treat
+`updated` as publication time. The response is not browser-cacheable.
+
+In-process metadata cache: 10-minute successful refresh TTL, up to 60 minutes
+since last success for stale fallback, 1-minute failed-source retry cooldown.
+The cache is not on disk and is per API worker. At most five source requests are
+made in parallel during a single refresh; concurrent news requests coalesce
+through a news-only lock. There is no scheduled background poll. A slow first
+request may wait for network timeouts. The API still shares server resources
+with other routes, so production load and rate-limit testing remains necessary.
+
+Before production: perform live smoke tests for each enabled feed (some may
+require approved redirect updates, identification or feed-specific parsing),
+verify individual third-party exclusions, attribution, and production load.
+KAP integration is unchanged. No new Python dependency is required.
 
 Offline tests (run from repository root with project installed):
 
-    python -m pytest tests/test_news_rss.py -v
+    python -m pytest tests/test_news_rss.py tests/test_news_service.py tests/test_news_api.py -v
 
 Or using the standard library:
 
-    python -m unittest discover -s tests -p test_news_rss.py -v
+    python -m unittest discover -s tests -p 'test_news_*.py' -v

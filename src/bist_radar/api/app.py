@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from bist_radar.core.logging import api_logging_context
 from fastapi import Depends, FastAPI, HTTPException, Query
 
+from bist_radar.api.news import router as news_router
 from bist_radar.api.models import (
     ScanItemResponse,
     ScanResponse,
@@ -64,6 +65,7 @@ app = FastAPI(
     title="BistRadarAI API",
     version="0.1.0",
 )
+app.include_router(news_router)
 
 
 def get_scanner_engine() -> ScannerEngine:
