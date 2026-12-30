@@ -1,5 +1,6 @@
 """Validate untrusted feed values before exposing them as metadata."""
 
+import re
 import unicodedata
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -21,6 +22,15 @@ def validate_article_url(value: str, hosts: frozenset[str]) -> str:
     ):
         raise ValueError("News URL is outside the approved publisher.")
     return parts._replace(fragment="").geturl()
+
+
+def is_article_in_scope(url: str, path_pattern: str | None) -> bool:
+    """Match only the registered article path; URL must already be validated."""
+    if path_pattern is None:
+        return True
+    parts = urlsplit(url)
+    # Restricted sources have specific direct links, not redirect/query endpoints.
+    return not parts.query and re.fullmatch(path_pattern, parts.path) is not None
 
 
 def validate_title(value: str) -> str:

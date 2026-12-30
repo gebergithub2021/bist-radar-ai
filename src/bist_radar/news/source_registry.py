@@ -15,6 +15,7 @@ class NewsSource:
     category: NewsCategory
     terms_url: str
     attribution: str
+    article_path_pattern: str | None = None
 
 
 # Reviewed 2026-12-30. Direct publisher feed URLs documented by the institutions;
@@ -30,6 +31,7 @@ _SOURCES = (
         frozenset({"www.ecb.europa.eu", "ecb.europa.eu"}), NewsCategory.WORLD,
         "https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html",
         "European Central Bank (information available free at source)",
+        r"/{1,2}press/pr/date/[0-9]{4}/html/ecb\.pr[A-Za-z0-9_~.-]+\.en\.html",
     ),
     NewsSource(
         "eurostat", "Eurostat",
@@ -43,9 +45,16 @@ _SOURCES = (
         "https://www.sec.gov/privacy.htm", "U.S. Securities and Exchange Commission",
     ),
     NewsSource(
-        "bls", "BLS", "https://www.bls.gov/feed/bls_latest.rss",
+        "bls_cpi", "BLS", "https://www.bls.gov/feed/cpi.rss",
         frozenset({"www.bls.gov", "bls.gov"}), NewsCategory.WORLD,
         "https://www.bls.gov/opub/copyright-information.htm", "U.S. Bureau of Labor Statistics",
+        r"/news\.release/archives/cpi_[0-9]{8}\.htm",
+    ),
+    NewsSource(
+        "bls_employment", "BLS", "https://www.bls.gov/feed/empsit.rss",
+        frozenset({"www.bls.gov", "bls.gov"}), NewsCategory.WORLD,
+        "https://www.bls.gov/opub/copyright-information.htm", "U.S. Bureau of Labor Statistics",
+        r"/news\.release/archives/empsit_[0-9]{8}\.htm",
     ),
 )
 SOURCES = MappingProxyType({source.source_id: source for source in _SOURCES})

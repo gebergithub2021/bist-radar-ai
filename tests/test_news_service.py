@@ -16,6 +16,8 @@ from bist_radar.news.source_registry import get_source
 def item(source_id="fed", path="a", hour=10):
     source = get_source(source_id)
     host = sorted(source.article_hosts)[0]
+    if source_id == "ecb":
+        path = f"press/pr/date/2026/html/ecb.pr_{path}.en.html"
     return NewsItem("Policy update", source.name, datetime(2026, 12, 30, hour, tzinfo=UTC), f"https://{host}/{path}", source.category, source_id)
 
 
@@ -141,3 +143,30 @@ class TestNewsService(unittest.TestCase):
                 NewsService(self.provider, ["fed"], **kwargs)
         with self.assertRaises(ValueError):
             NewsService(self.provider, ["mynet"])
+
+    def test_alternative_provider_cannot_bypass_ecb_article_policy(self):
+        source = get_source("ecb")
+        self.provider.get_news.side_effect = lambda _: [
+            NewsItem("Interview", source.name, datetime(2026, 12, 30, tzinfo=UTC),
+                     "https://www.ecb.europa.eu/press/inter/date/2026/html/ecb.in1.en.html",
+                     source.category, "ecb")
+        ]
+        report = self.service(("ecb",)).get_news()
+        self.assertEqual(report.status, NewsStatus.UNAVAILABLE)
+        self.assertEqual(report.items, ())
+
+    def test_bls_employment_failure_does_not_hide_cpi(self):
+        source = get_source("bls_cpi")
+        cpi = NewsItem("CPI update", source.name, datetime(2026, 12, 30, tzinfo=UTC),
+                       "https://www.bls.gov/news.release/archives/cpi_12102026.htm",
+                       source.category, "bls_cpi")
+        def fetch(source_id):
+            if source_id == "bls_employment":
+                raise NewsProviderError("unavailable")
+            return [cpi]
+        self.provider.get_news.side_effect = fetch
+        report = self.service(("bls_cpi", "bls_employment")).get_news()
+        self.assertEqual(report.status, NewsStatus.PARTIAL)
+        self.assertEqual(report.items, (cpi,))
+        self.assertEqual([snapshot.status for snapshot in report.sources],
+                         [SourceStatus.FRESH, SourceStatus.UNAVAILABLE])

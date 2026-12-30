@@ -1,10 +1,11 @@
 """Offline news metadata and RSS security regression tests."""
 
 import logging
+import ssl
 import unittest
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, Mock, patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from bist_radar.news.models import NewsCategory, NewsItem
 from bist_radar.news.provider import NewsProviderError
@@ -23,12 +24,12 @@ def rss(*entries):
 
 class TestNewsRss(unittest.TestCase):
     def test_registry_is_immutable_and_unapproved_sources_are_rejected(self):
-        self.assertEqual(set(SOURCES), {"fed", "ecb", "eurostat", "sec", "bls"})
+        self.assertEqual(set(SOURCES), {"fed", "ecb", "eurostat", "sec", "bls_cpi", "bls_employment"})
         with self.assertRaises(TypeError):
             SOURCES["other"] = SOURCES["fed"]
         download = Mock()
         provider = RssNewsProvider(download)
-        for source in ("yahoo", "kap", "tcmb", "https://example.invalid/feed", ""):
+        for source in ("yahoo", "kap", "tcmb", "bls", "https://example.invalid/feed", ""):
             with self.subTest(source=source), self.assertRaises(ValueError):
                 provider.get_news(source)
         download.assert_not_called()
@@ -47,8 +48,8 @@ class TestNewsRss(unittest.TestCase):
 
     def test_atom_publication_and_update_are_distinguished(self):
         payload = b'''<feed xmlns="http://www.w3.org/2005/Atom">
-        <entry><title>Update</title><link rel="self" href="https://example.invalid/"/><link href="https://www.ecb.europa.eu/a"/><updated>2026-12-30T13:00:00+03:00</updated></entry>
-        <entry><title>Release</title><link href="https://www.ecb.europa.eu/b"/><published>2026-12-30T11:00:00Z</published><updated>2026-12-30T12:00:00Z</updated></entry></feed>'''
+        <entry><title>Update</title><link rel="self" href="https://example.invalid/"/><link href="https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.pr_a.en.html"/><updated>2026-12-30T13:00:00+03:00</updated></entry>
+        <entry><title>Release</title><link href="https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.pr_b.en.html"/><published>2026-12-30T11:00:00Z</published><updated>2026-12-30T12:00:00Z</updated></entry></feed>'''
         results = RssNewsProvider(lambda _: payload).get_news("ecb")
         self.assertEqual([item.date_kind for item in results], ["published", "updated"])
         self.assertEqual(results[1].timestamp.hour, 10)
@@ -108,6 +109,9 @@ class TestNewsRss(unittest.TestCase):
         redirect_handler = build.call_args.args[1]
         self.assertIsNone(redirect_handler.redirect_request(None, None, 302, "", {}, "https://evil.invalid"))
         self.assertEqual(opener.open.call_count, 1)
+        context = build.call_args.args[2]._context
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
 
     def test_transport_caps_response_even_without_content_length(self):
         response = Mock(status=200, headers={})
@@ -122,3 +126,52 @@ class TestNewsRss(unittest.TestCase):
     def test_model_rejects_naive_time(self):
         with self.assertRaises(ValueError):
             NewsItem("Headline", "FED", datetime(2026, 12, 30), "https://www.federalreserve.gov/a", NewsCategory.WORLD, "fed")
+
+    def test_ecb_mixed_feed_keeps_only_press_releases(self):
+        valid = "https://www.ecb.europa.eu//press/pr/date/2026/html/ecb.pr261221_1~3342f1c4a1.en.html"
+        paths = (
+            "/press/inter/date/2026/html/ecb.in261224~abc.en.html",
+            "/press/key/date/2026/html/ecb.sp261224.en.html",
+            "/press/pr/date/2026/html/../ecb.pr1.en.html",
+            "/press/pr/date/2026/html/ecb.pr1.en.html?next=external",
+            "/press/pr/date/2026/html/ecb.pr1%2fother.en.html",
+        )
+        entries = [rss_item("Official release", valid)]
+        entries += [rss_item("excluded-secret", "https://www.ecb.europa.eu" + path) for path in paths]
+        with self.assertLogs("bist_radar.news.rss_provider", level="INFO") as logs:
+            result = RssNewsProvider(lambda _: rss(*entries)).get_news("ecb")
+        self.assertEqual([item.url for item in result], [valid])
+        self.assertIn("count=5", str(logs.output))
+        self.assertNotIn("excluded-secret", str(logs.output))
+
+    def test_ecb_only_out_of_scope_entries_is_empty_success(self):
+        interview = rss_item(url="https://www.ecb.europa.eu/press/inter/date/2026/html/ecb.in1.en.html")
+        self.assertEqual(RssNewsProvider(lambda _: rss(interview)).get_news("ecb"), [])
+
+    def test_bls_feeds_keep_only_individual_matching_releases(self):
+        for source_id, prefix, other in (
+            ("bls_cpi", "cpi", "empsit"),
+            ("bls_employment", "empsit", "cpi"),
+        ):
+            with self.subTest(source_id=source_id):
+                base = "https://www.bls.gov/news.release/archives/"
+                correct = base + prefix + "_12102026.htm"
+                download = Mock(return_value=rss(
+                    rss_item(url=correct),
+                    rss_item(url=base + other + "_12102026.htm"),
+                    rss_item(url="https://www.bls.gov/bls/"),
+                ))
+                result = RssNewsProvider(download).get_news(source_id)
+                self.assertEqual([item.url for item in result], [correct])
+                self.assertEqual(result[0].source, "BLS")
+                download.assert_called_once_with("https://www.bls.gov/feed/" + prefix + ".rss")
+
+    def test_certificate_failure_is_logged_without_raw_details(self):
+        error = URLError(ssl.SSLCertVerificationError(1, "unlabelled-secret"))
+        download = Mock(side_effect=error)
+        with self.assertLogs("bist_radar.news.rss_provider", level="WARNING") as logs:
+            with self.assertRaises(NewsProviderError):
+                RssNewsProvider(download).get_news("eurostat")
+        self.assertIn("source=eurostat type=SSLCertVerificationError", str(logs.output))
+        self.assertNotIn("unlabelled-secret", str(logs.output))
+        download.assert_called_once()

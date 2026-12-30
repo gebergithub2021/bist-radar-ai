@@ -48,7 +48,7 @@ variable `BIST_RADAR_NEWS_SOURCES` (comma-separated IDs from the registry).
 Unknown IDs fail closed. Restart the API process after editing configuration.
 For a local test only, in PowerShell:
 
-    $env:BIST_RADAR_NEWS_SOURCES = "fed,ecb,eurostat,sec,bls"
+    $env:BIST_RADAR_NEWS_SOURCES = "fed,ecb,sec,bls_cpi,bls_employment"
     python -m uvicorn bist_radar.api.app:app --host 127.0.0.1 --port 8000
 
 Endpoints:
@@ -88,3 +88,26 @@ Offline tests (run from repository root with project installed):
 Or using the standard library:
 
     python -m unittest discover -s tests -p 'test_news_*.py' -v
+
+## Live smoke-test follow-up (third development package)
+
+Local live checks on 2026-12-30 returned 20 Fed, 15 mixed ECB, 25 SEC
+and 12 entries each for the BLS CPI and Employment Situation feeds. These are
+pre-filter observations, not guarantees of the final result count.
+
+- ECB retains only direct English-language press-release paths; interviews,
+  speeches and other paths are excluded. A feed with only excluded entries
+  is a successful empty result. This is a conservative path-based filter,
+  not a substitute for item-level rights review.
+- The general BLS feed ID `bls` is replaced by `bls_cpi` and
+  `bls_employment` during development. Each has its own cache and failure
+  status, keeps the BLS publisher name and accepts only matching individual
+  archived releases. A changed URL format requires review rather than
+  silently broadening the filter.
+- Eurostat failed with SSLCertVerificationError. Leave it out of the enabled
+  sources until the certificate chain/trust store is diagnosed and a verified
+  HTTPS request succeeds. The registry entry is retained for later testing.
+  No certificate verification bypass, HTTP fallback or insecure retry.
+- TLS uses an explicit default validating context. Certificate failures
+  log the source ID and fixed failure type only, not certificate details.
+- The API remains disabled by default. No KAP or market-data changes.

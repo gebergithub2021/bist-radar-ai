@@ -1,17 +1,18 @@
 """Read bounded RSS/Atom metadata from fixed, approved HTTPS endpoints."""
 
 import logging
+import ssl
 from collections.abc import Callable
 from http.client import HTTPException
 from time import monotonic
 from urllib.error import URLError
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 from xml.etree import ElementTree as ET
 
 from bist_radar.news.models import NewsItem
 from bist_radar.news.provider import NewsProviderError
 from bist_radar.news.source_registry import get_source
-from bist_radar.news.validator import parse_publication_time, validate_article_url, validate_title
+from bist_radar.news.validator import is_article_in_scope, parse_publication_time, validate_article_url, validate_title
 
 logger = logging.getLogger(__name__)
 MAX_FEED_BYTES = 1024 * 1024
@@ -28,7 +29,7 @@ class _NoRedirect(HTTPRedirectHandler):
 def _download(url: str) -> bytes:
     # Caller supplies a fixed registry URL, never a user or article URL.
     # Reject redirects and avoid implicit environment-proxy credentials.
-    opener = build_opener(ProxyHandler({}), _NoRedirect())
+    opener = build_opener(ProxyHandler({}), _NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
     request = Request(url, headers={
         "User-Agent": "BistRadarAI/0.1 (financial news links)",
         "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*;q=0.1",
@@ -99,12 +100,17 @@ class RssNewsProvider:
             else:
                 raise NewsProviderError("Unsupported news feed format.")
         except (OSError, URLError, HTTPException, NewsProviderError) as exc:
-            logger.warning("News feed failed: source=%s type=%s", source.source_id, type(exc).__name__)
+            reason = exc.reason if isinstance(exc, URLError) else exc
+            if isinstance(reason, ssl.SSLCertVerificationError):
+                logger.warning("News feed failed: source=%s type=SSLCertVerificationError", source.source_id)
+            else:
+                logger.warning("News feed failed: source=%s type=%s", source.source_id, type(exc).__name__)
             raise NewsProviderError("News source temporarily unavailable.") from exc
 
         items = []
         seen = set()
         rejected = 0
+        excluded = 0
         for record in records[:MAX_ITEMS]:
             try:
                 date_kind = "published"
@@ -119,12 +125,16 @@ class RssNewsProvider:
                     title = _text(record, "title")
                     url = _text(record, "link")
                     date = _text(record, "pubDate") or _text(record, "{http://purl.org/dc/elements/1.1/}date")
+                url = validate_article_url(url, source.article_hosts)
+                if not is_article_in_scope(url, source.article_path_pattern):
+                    excluded += 1
+                    continue
                 item = NewsItem(
                     title=validate_title(title),
                     source=source.name,
                     timestamp=parse_publication_time(date),
                     date_kind=date_kind,
-                    url=validate_article_url(url, source.article_hosts),
+                    url=url,
                     category=source.category,
                     source_id=source.source_id,
                 )
@@ -136,6 +146,8 @@ class RssNewsProvider:
                 seen.add(item.url)
         if rejected:
             logger.warning("Invalid news entries skipped: source=%s count=%d", source.source_id, rejected)
-        if records and not items:
+        if excluded:
+            logger.info("Out-of-scope news entries skipped: source=%s count=%d", source.source_id, excluded)
+        if rejected and not items:
             raise NewsProviderError("News feed contained no valid entries.")
         return sorted(items, key=lambda item: item.timestamp, reverse=True)

@@ -82,3 +82,13 @@ class TestNewsApi(unittest.TestCase):
             response = self.client.get("/news")
             self.assertEqual(response.status_code, 503)
             self.assertNotIn("private-config-value", response.text)
+
+    def test_verified_feed_ids_can_be_configured_without_network(self):
+        self.app.dependency_overrides.clear()
+        with patch.dict(os.environ, {"BIST_RADAR_NEWS_SOURCES": "fed,ecb,sec,bls_cpi,bls_employment"}):
+            with patch("bist_radar.api.news.RssNewsProvider.get_news") as fetch:
+                response = self.client.get("/news/sources")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual({s["source_id"] for s in response.json() if s["enabled"]},
+                                 {"fed", "ecb", "sec", "bls_cpi", "bls_employment"})
+                fetch.assert_not_called()

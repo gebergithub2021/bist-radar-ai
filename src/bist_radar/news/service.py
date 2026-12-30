@@ -13,7 +13,7 @@ from bist_radar.news.cache import CacheEntry, SourceSnapshot, SourceStatus
 from bist_radar.news.models import NewsCategory, NewsItem
 from bist_radar.news.provider import NewsProvider, NewsProviderError
 from bist_radar.news.source_registry import get_source
-from bist_radar.news.validator import validate_article_url, validate_title
+from bist_radar.news.validator import is_article_in_scope, validate_article_url, validate_title
 
 logger = logging.getLogger(__name__)
 MAX_SOURCE_ITEMS = 100
@@ -74,6 +74,8 @@ class NewsService:
             try:
                 if validate_title(item.title) != item.title or validate_article_url(item.url, source.article_hosts) != item.url:
                     raise ValueError("Noncanonical news metadata.")
+                if not is_article_in_scope(item.url, source.article_path_pattern):
+                    raise ValueError("News article outside source policy.")
             except ValueError as exc:
                 raise NewsProviderError("Invalid news metadata.") from exc
             validated.append(item)
