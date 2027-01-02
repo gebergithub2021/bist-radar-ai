@@ -7,6 +7,7 @@ from bist_radar.core.logging import api_logging_context
 from fastapi import Depends, FastAPI, HTTPException, Query
 
 from bist_radar.api.news import router as news_router
+from bist_radar.api.market_indices import router as market_indices_router
 from bist_radar.api.models import (
     ScanItemResponse,
     ScanResponse,
@@ -66,6 +67,7 @@ app = FastAPI(
     version="0.1.0",
 )
 app.include_router(news_router)
+app.include_router(market_indices_router)
 
 
 def get_scanner_engine() -> ScannerEngine:
