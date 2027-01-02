@@ -6,13 +6,18 @@ It is intended for development and low-volume usage only.
 """
 
 import json
+import os
+import tempfile
+from time import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import requests
 
 from bist_radar.kap.models import KapDisclosure
 from bist_radar.kap.provider import KapProvider
+from bist_radar.kap.request_policy import DISCLOSURE_TTL, kap_request_policy
 
 
 KAP_PUBLIC_LIMIT = 2000
@@ -47,6 +52,7 @@ class PublicKapProvider(KapProvider):
             tuple[str, str],
             list[dict],
         ] = {}
+        self._cache_expires: dict[tuple[str, str], float] = {}
 
     def _fetch_raw_disclosures_for_range(
         self,
@@ -81,24 +87,22 @@ class PublicKapProvider(KapProvider):
             "User-Agent": "BistRadarAI/0.1",
         }
 
-        response = requests.post(
-            url,
-            json=payload,
-            headers=headers,
-            timeout=self.timeout,
+        response = kap_request_policy.request(
+            ("POST", url, payload["fromDate"], payload["toDate"]),
+            DISCLOSURE_TTL,
+            lambda: requests.post(
+                url, json=payload, headers=headers,
+                timeout=self.timeout, allow_redirects=False,
+            ),
         )
 
-        if response.status_code == 429:
-            raise RuntimeError(
-                "KAP public endpoint rate limit exceeded."
-            )
-
-        response.raise_for_status()
-
-        data = response.json()
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise RuntimeError("Invalid KAP response.") from exc
 
         if not isinstance(data, list):
-            raise ValueError(
+            raise RuntimeError(
                 "Unexpected KAP response format."
             )
 
@@ -197,6 +201,13 @@ class PublicKapProvider(KapProvider):
 
         return self.cache_dir / filename
 
+    @staticmethod
+    def _chunk_ttl(end: datetime) -> float:
+        # Recent chunks can receive new or corrected announcements.
+        if end.date() >= datetime.now(ZoneInfo("Europe/Istanbul")).date() - timedelta(days=1):
+            return DISCLOSURE_TTL
+        return 86400.0
+
     def _load_disk_cache(
         self,
         start: datetime,
@@ -215,6 +226,9 @@ class PublicKapProvider(KapProvider):
             return None
 
         try:
+            age = time() - cache_path.stat().st_mtime
+            if not 0 <= age < self._chunk_ttl(end):
+                return None
             content = (
                 cache_path.read_text(
                     encoding="utf-8",
@@ -257,10 +271,18 @@ class PublicKapProvider(KapProvider):
             indent=2,
         )
 
-        cache_path.write_text(
-            content,
-            encoding="utf-8",
-        )
+        # Atomic replacement avoids partially written JSON under concurrent scans.
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.cache_dir, delete=False,
+            ) as file:
+                temp_path = Path(file.name)
+                file.write(content)
+            os.replace(temp_path, cache_path)
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
 
     def _get_chunk(
         self,
@@ -274,7 +296,10 @@ class PublicKapProvider(KapProvider):
             end.strftime("%Y-%m-%d"),
         )
 
-        if cache_key in self._cache:
+        if (
+            cache_key in self._cache
+            and time() < self._cache_expires[cache_key]
+        ):
             return self._cache[
                 cache_key
             ]
@@ -291,6 +316,13 @@ class PublicKapProvider(KapProvider):
                 cache_key
             ] = disk_data
 
+            try:
+                self._cache_expires[cache_key] = (
+                    self._build_cache_path(start, end).stat().st_mtime
+                    + self._chunk_ttl(end)
+                )
+            except OSError:
+                self._cache_expires[cache_key] = time()
             return disk_data
 
         data = (
@@ -303,6 +335,8 @@ class PublicKapProvider(KapProvider):
         self._cache[
             cache_key
         ] = data
+
+        self._cache_expires[cache_key] = time() + self._chunk_ttl(end)
 
         self._save_disk_cache(
             start=start,

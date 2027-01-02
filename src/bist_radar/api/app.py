@@ -18,12 +18,14 @@ from bist_radar.data.yahoo_provider import YahooFinanceProvider
 from bist_radar.kap.enricher import KapEnricher
 from bist_radar.kap.factory import create_kap_provider
 from bist_radar.kap.service import KapService
+from bist_radar.kap.request_policy import KapCachedSession
 from bist_radar.scanner.engine import ScannerEngine
 from bist_radar.api.scan_service import build_scan_results
 from bist_radar.api.bist100_scan_service import (
     build_bist100_candidates, build_bist100_candidate_analysis,
 )
 from bist_radar.fundamentals.provider import FundamentalProvider
+from bist_radar.fundamentals.lazy_provider import LazyFundamentalProvider
 from bist_radar.fundamentals.analysis import (
     analyze_fundamentals,
     calculate_pe_ratio,
@@ -126,7 +128,7 @@ def build_fundamental_provider(
 def get_http_session() -> requests.Session:
     """Return HTTP session dependency."""
 
-    return requests.Session()
+    return KapCachedSession()
 
 def get_fundamental_provider(
     session: requests.Session = Depends(
@@ -135,22 +137,7 @@ def get_fundamental_provider(
 ) -> FundamentalProvider:
     """Return KAP fundamental data provider dependency."""
 
-    member_resolver = KapMemberResolver.from_kap(
-        session=session,
-    )
-
-    transport = KapHttpFinancialTransport(
-        session=session,
-        member_resolver=member_resolver,
-    )
-
-    financial_client = KapFinancialClient(
-        transport=transport,
-    )
-
-    return KapFundamentalProvider(
-        financial_client=financial_client,
-    )
+    return LazyFundamentalProvider(lambda: build_fundamental_provider(session))
 
 
 @app.get("/health")
@@ -588,6 +575,7 @@ def run_strategy_scan(
             for match in unknown
         ],
     }
+
 
 
 
